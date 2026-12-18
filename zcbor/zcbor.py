@@ -981,7 +981,7 @@ class CddlParser:
         return (
             self.type in ["NIL", "UNDEF", "ANY"]
             or self.has_known_value()
-            or (self.type == "OTHER" and self.my_types[self.value].is_unambiguous())
+            or (self.type == "OTHER" and self.referenced_type(self.value).is_unambiguous())
         )
 
     def is_unambiguous_repeated(self):
@@ -1078,6 +1078,16 @@ class CddlParser:
         if len(disallowed) > 0:
             raise CddlParsingError(f"{name} cannot have: {', '.join(disallowed)}.")
 
+    def referenced_type(self, name):
+        """The definition of the type called name, parsed now if it hasn't been yet.
+
+        For use during CDDL parsing, when the type might not be parsed or defined.
+        """
+        if name not in self.my_types:
+            raise self.unknown_type_error(name, self.my_control_groups)
+        self.parse_type(name)
+        return self.my_types[name]
+
     def unpack_value(self, value, name, check=None):
         """Strip any indirections to get the actual value.
 
@@ -1093,10 +1103,7 @@ class CddlParser:
                 type_name = None
                 if value.type == "OTHER":
                     type_name = value.value
-                    if type_name not in self.my_types:
-                        raise self.unknown_type_error(type_name, self.my_control_groups)
-                    self.parse_type(type_name)
-                    value = self.my_types[type_name]
+                    value = self.referenced_type(type_name)
                 else:
                     value = value.value[0]
                 assert isinstance(value, CddlParser), f"Unknown type {value}."
@@ -1646,7 +1653,9 @@ class CddlParser:
         """Set the self.key of this element. For use during CDDL parsing."""
         key = self.parse_one(keystr)
         if self.key is not None:
-            raise CddlParsingError(f"Cannot have two keys: {self.key} and {key}")
+            raise CddlParsingError(
+                f"Cannot have two keys: '{self.key.short_cddl_str()}' and '{key.short_cddl_str()}'"
+            )
         if key.type == "GROUP":
             raise CddlParsingError(
                 "A key cannot be a group because it might represent more than 1 type."

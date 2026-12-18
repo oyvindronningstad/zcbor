@@ -2665,7 +2665,22 @@ Cannot have .size before type
 
     def test_duplicate_key(self):
         exc = self.do_test_exception("foo = 1 => 2 => tstr")
-        self.assertEqual("Cannot have two keys: //UINT1 and //UINT2", str(exc))
+        self.assertEqual("Cannot have two keys: '1' and '2'", str(exc))
+
+    def test_duplicate_key_in_choice(self):
+        # Labels in a choice, as written for zcbor 0.9.x, e.g. in its everything.cddl, are read as
+        # keys of the whole choice before them.
+        for cddl_string, keys in (
+            ("test = (uint / a: 10 / b: 15)", ("uint / a", "10 / b")),
+            ("test = (uint / a: 10 / b: 15)\na = int\nb = int", ("uint / a", "10 / b")),
+            (
+                "test = (\n\tuint /\n\tuint_single: 10 /\n\tuint_range: 15..20 /\n\tnint\n)",
+                ("uint / uint_single", "10 / uint_range"),
+            ),
+        ):
+            with self.subTest(cddl_string=cddl_string):
+                exc = self.do_test_exception(cddl_string)
+                self.assertEqual(f"Cannot have two keys: '{keys[0]}' and '{keys[1]}'", str(exc))
 
     def test_group_key(self):
         exc = self.do_test_exception("foo = (1, 2) => tstr")
@@ -2703,6 +2718,7 @@ Cannot have .size before type
             "foo = bar...1",
             "foo = bstr .size (1..bar)",
             "foo = 1..Max\nMax = bar",
+            "foo = 1..Max\nMax = ? (bar / 5) .default 5",
         ):
             with self.subTest(cddl_string=cddl_string):
                 exc = self.do_test_exception(cddl_string)
@@ -2752,6 +2768,11 @@ Cannot have .size before type
                     "\n".join(["CDDL parsing error:", "Unknown type: bar"] + exp_notes),
                     zcbor.format_parsing_error(exc),
                 )
+
+    def test_default_choice_in_range_bound(self):
+        # The .default is checked while the range bound is parsed, before bar is parsed.
+        exc = self.do_test_exception("foo = 1..Max\nMax = ? (bar / 5) .default 5\nbar = int")
+        self.assertIn("Range value cannot have:", str(exc))
 
     def test_unknown_prelude_type(self):
         exc = self.do_test_exception("foo = {creation: tdate}", prelude=False)
